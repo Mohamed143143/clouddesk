@@ -19,33 +19,55 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            xfce4 xfce4-goodies xrdp dbus-x11 openssh-client
+            xfce4 xfce4-goodies xrdp dbus-x11 tigervnc-standalone-server novnc websockify openssh-client curl
           echo "xfce4-session" > ~/.xsession
           sudo sed -i 's/^allowed_users=.*/allowed_users=anybody/' /etc/X11/Xwrapper.config
           sudo adduser xrdp ssl-cert
           echo "runner:${{ secrets.RDP_PASS }}" | sudo chpasswd
           sudo systemctl enable --now xrdp
           sudo iptables -I INPUT -p tcp --dport 3389 -j ACCEPT
-          echo "xrdp listening:"; ss -ltnp | grep 3389
+          mkdir -p ~/.vnc
+          printf '#!/bin/sh\nexec startxfce4\n' > ~/.vnc/xstartup
+          chmod +x ~/.vnc/xstartup
+          printf '%s\n%s\nn\n' "${{ secrets.RDP_PASS }}" "${{ secrets.RDP_PASS }}" | vncpasswd -f > ~/.vnc/passwd
+          chmod 600 ~/.vnc/passwd
+          vncserver :1 -geometry 1600x900 -depth 24
+          ss -ltn | grep -E '5901|3389' || true
 
-      - name: tailnet
-        continue-on-error: true
-        env:
-          TSKEY: ${{ secrets.TS_AUTHKEY }}
+      - name: browser desktop
         run: |
-          if [ -z "$TSKEY" ]; then echo "no TS_AUTHKEY secret, skipping tailnet"; exit 0; fi
-          curl -fsSL https://tailscale.com/install.sh | sh
-          sudo tailscale up --authkey="$TSKEY" --hostname=clouddesk --ephemeral
-          echo "::notice::TAILSCALE TARGET: $(tailscale ip -4):3389"
+          setsid websockify --web=/usr/share/novnc 8080 localhost:5901 > /tmp/ws.log 2>&1 < /dev/null &
+          curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x /tmp/cloudflared
+          setsid /tmp/cloudflared tunnel --url http://localhost:8080 --no-autoupdate > /tmp/cf.log 2>&1 < /dev/null &
+          URL=""
+          for i in $(seq 1 40); do
+            URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cf.log | head -1)
+            [ -n "$URL" ] && break
+            sleep 2
+          done
+          cat /tmp/cf.log | tail -20
+          echo "::notice::PHONE LINK: $URL/vnc.html?autoconnect=true&resize=scale&reconnect=true&path=websockify&encrypt=1&port=443"
 
-      - name: public tunnel
+      - name: rdp tunnel
         continue-on-error: true
         run: |
           ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 \
             -R 0:localhost:3389 serveo.net > /tmp/tun.log 2>&1 &
           sleep 25
           cat /tmp/tun.log || true
-          grep -oiE 'serveo\.net:[0-9]+' /tmp/tun.log | head -1 || echo 'serveo unavailable, use tailscale'
+          ADDR=$(grep -oiE 'serveo\.net:[0-9]+' /tmp/tun.log | head -1)
+          if [ -n "$ADDR" ]; then echo "::notice::RDP TARGET: $ADDR"; fi
+
+      - name: tailnet
+        continue-on-error: true
+        env:
+          TSKEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          if [ -z "$TSKEY" ]; then echo "no TS_AUTHKEY secret, skipping"; exit 0; fi
+          curl -fsSL https://tailscale.com/install.sh | sh
+          sudo tailscale up --authkey="$TSKEY" --hostname=clouddesk
+          echo "::notice::TAILSCALE TARGET: $(tailscale ip -4):3389"
 
       - name: hold
         run: sleep 17000
