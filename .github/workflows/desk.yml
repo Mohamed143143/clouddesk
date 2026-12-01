@@ -17,21 +17,33 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            xfce4 xfce4-goodies xrdp dbus-x11
+            xfce4 xfce4-goodies xrdp dbus-x11 openssh-client
           echo "xfce4-session" > ~/.xsession
           sudo sed -i 's/^allowed_users=.*/allowed_users=anybody/' /etc/X11/Xwrapper.config
           sudo adduser xrdp ssl-cert
           echo "runner:${{ secrets.RDP_PASS }}" | sudo chpasswd
           sudo systemctl enable --now xrdp
           sudo iptables -I INPUT -p tcp --dport 3389 -j ACCEPT
+          echo "xrdp listening:"; ss -ltnp | grep 3389
 
       - name: tailnet
+        continue-on-error: true
+        env:
+          TSKEY: ${{ secrets.TS_AUTHKEY }}
         run: |
+          if [ -z "$TSKEY" ]; then echo "no TS_AUTHKEY secret, skipping tailnet"; exit 0; fi
           curl -fsSL https://tailscale.com/install.sh | sh
-          sudo tailscale up \
-            --authkey="${{ secrets.TS_AUTHKEY }}" \
-            --hostname=clouddesk --ephemeral --accept-routes
-          echo "::notice::RDP target: $(tailscale ip -4)"
+          sudo tailscale up --authkey="$TSKEY" --hostname=clouddesk --ephemeral
+          echo "::notice::TAILSCALE TARGET: $(tailscale ip -4):3389"
+
+      - name: public tunnel
+        continue-on-error: true
+        run: |
+          ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 \
+            -R 0:localhost:3389 serveo.net > /tmp/tun.log 2>&1 &
+          sleep 25
+          cat /tmp/tun.log || true
+          grep -oiE 'serveo\.net:[0-9]+' /tmp/tun.log | head -1 || echo 'serveo unavailable, use tailscale'
 
       - name: hold
         run: sleep 17000
