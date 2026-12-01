@@ -1,0 +1,10 @@
+name: hello
+on:
+  push:
+    paths: [ '.hello' ]
+  workflow_dispatch:
+jobs:
+  hi:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
