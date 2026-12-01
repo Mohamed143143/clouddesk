@@ -1,0 +1,37 @@
+name: desk
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */5 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  desk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 295
+    steps:
+      - name: desktop
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            xfce4 xfce4-goodies xrdp dbus-x11
+          echo "xfce4-session" > ~/.xsession
+          sudo sed -i 's/^allowed_users=.*/allowed_users=anybody/' /etc/X11/Xwrapper.config
+          sudo adduser xrdp ssl-cert
+          echo "runner:${{ secrets.RDP_PASS }}" | sudo chpasswd
+          sudo systemctl enable --now xrdp
+          sudo iptables -I INPUT -p tcp --dport 3389 -j ACCEPT
+
+      - name: tailnet
+        run: |
+          curl -fsSL https://tailscale.com/install.sh | sh
+          sudo tailscale up \
+            --authkey="${{ secrets.TS_AUTHKEY }}" \
+            --hostname=clouddesk --ephemeral --accept-routes
+          echo "::notice::RDP target: $(tailscale ip -4)"
+
+      - name: hold
+        run: sleep 17000
