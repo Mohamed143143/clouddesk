@@ -1,29 +1,31 @@
 # clouddesk
 
-Free Linux desktop over RDP, running on GitHub Actions. No card, no KYC.
+A full Linux desktop (XFCE) reachable over **RDP**, running on GitHub Actions.
+Free, public repo, no card, no KYC, 24/7 for as long as you want (jobs restart every 5h).
 
-## 1. Add two secrets
-Settings -> Secrets and variables -> Actions -> New repository secret:
+Runner: 4 vCPU / 16 GB RAM / 14 GB SSD, ubuntu-latest.
 
-| Name | Value |
-|---|---|
-| `RDP_PASS` | any password you want for the desktop login |
-| `TS_AUTHKEY` | Tailscale auth key, tick **Reusable** + **Ephemeral** |
+## Connect
 
-Tailscale key: https://login.tailscale.com/admin/settings/keys
+1. Actions -> **desk** -> **Run workflow**.
+2. Open the run, read one of:
+   - `TAILSCALE TARGET: 100.x.y.z:3389` (needs the `TS_AUTHKEY` secret)
+   - `serveo.net:PORT` (works with no account, public port)
+3. On Windows: `mstsc /v:<target>`
+4. User: `runner`
+5. Password: your `RDP_PASS` secret
 
-## 2. Run it
-Actions -> desk -> Run workflow. Open the `tailnet` step, read the
-`RDP target` line. That is the IP.
+## Optional: private access via Tailscale (recommended)
 
-## 3. Connect
-Install Tailscale on your PC and log into the same account, then:
+Faster and nobody else can reach the port.
 
-    mstsc /v:<ip>
+1. `login.tailscale.com/admin/settings/keys` -> Generate auth key
+2. Tick **Reusable** and **Ephemeral**
+3. Repo Settings -> Secrets and variables -> Actions -> `TS_AUTHKEY` = that key
+4. Install Tailscale on your PC, log in with the same account
 
-user `runner`, password from `RDP_PASS`.
+## Limits
 
-## Notes
-- job cap is 6h, cron restarts it every 5h
-- disk is wiped on every restart, push what matters
-- runner: 4 vCPU / 16 GB / 14 GB ssd, ubuntu-latest
+- Job hard cap is 6h; the cron starts a fresh runner every 5h.
+- Every restart wipes the disk. Push what matters.
+- Actions minutes are unlimited for standard runners in **public** repos.
